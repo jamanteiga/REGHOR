@@ -153,7 +153,7 @@ const MESES = {
 // ------------------------------------------------------------
 
 // Festivos oficiales de Ferrol por defecto: nacionales + autonómicos +
-// locales de 2026. Estos son solo la SEMILLA inicial -la lista real que usa
+// locales de 2026 y 2027. Estos son solo la SEMILLA inicial -la lista real que usa
 // la app vive en localStorage (ver más abajo) y se puede consultar/editar
 // desde festivos.html-. Esta constante solo se usa la primera vez que se
 // abre la app en un navegador (antes de que exista nada guardado) y como
@@ -174,13 +174,61 @@ const FESTIVOS_FERROL_DEFECTO = {
     { fecha: '2026-10-12', nombre: 'Fiesta Nacional de España' },
     { fecha: '2026-12-08', nombre: 'Inmaculada Concepción' },
     { fecha: '2026-12-25', nombre: 'Navidad' }
+  ],
+  // 2027: Decreto 68/2026 (DOG 02/07/2026) y, para los dos locales de Ferrol,
+  // Resolución de 15/10/2026 (DOG 26/10/2026).
+  2027: [
+    { fecha: '2027-01-01', nombre: 'Año Nuevo' },
+    { fecha: '2027-01-06', nombre: 'Epifanía del Señor (Reyes)' },
+    { fecha: '2027-01-07', nombre: 'San Xiao (festivo local, Ferrol)' },
+    { fecha: '2027-03-19', nombre: 'San José' },
+    { fecha: '2027-03-25', nombre: 'Jueves Santo' },
+    { fecha: '2027-03-26', nombre: 'Viernes Santo' },
+    { fecha: '2027-03-29', nombre: 'Nuestra Señora de Chamorro (festivo local, Ferrol)' },
+    { fecha: '2027-05-01', nombre: 'Día del Trabajador' },
+    { fecha: '2027-05-17', nombre: 'Día das Letras Galegas' },
+    { fecha: '2027-10-12', nombre: 'Fiesta Nacional de España' },
+    { fecha: '2027-11-01', nombre: 'Todos los Santos' },
+    { fecha: '2027-12-06', nombre: 'Día de la Constitución Española' },
+    { fecha: '2027-12-08', nombre: 'Inmaculada Concepción' },
+    { fecha: '2027-12-25', nombre: 'Navidad' }
   ]
-  // 2027: [ ... ] — pendiente de publicación oficial (ver aviso en el chat).
-  // Aunque no se añada aquí, José puede darlos de alta él mismo desde
-  // festivos.html en cuanto se publiquen.
 };
 
 const CLAVE_FESTIVOS = 'reghor_festivos_v1';
+
+// Años que se han añadido a FESTIVOS_FERROL_DEFECTO después de la primera
+// versión. Un navegador que ya tuviera festivos guardados no vuelve a leer la
+// semilla, así que cada año se incorpora una única vez (la clave en
+// localStorage marca si ya se hizo) y lo que se borre después no reaparece.
+const MIGRACIONES_FESTIVOS = [
+  { clave: 'reghor_festivos_migracion_2027', anio: '2027' }
+];
+
+/**
+ * Añade a 'datos' los festivos por defecto de los años pendientes de migrar,
+ * sin tocar las fechas que ya existan. Devuelve true si ha cambiado algo.
+ */
+function aplicarMigracionesFestivos(datos) {
+  let huboCambios = false;
+  MIGRACIONES_FESTIVOS.forEach(({ clave, anio }) => {
+    try {
+      if (localStorage.getItem(clave)) return;
+      localStorage.setItem(clave, '1');
+    } catch (e) {
+      // localStorage no disponible: se añaden igualmente a la copia en memoria.
+    }
+    const lista = Array.isArray(datos[anio]) ? datos[anio] : [];
+    FESTIVOS_FERROL_DEFECTO[anio].forEach(f => {
+      if (!lista.some(existente => existente.fecha === f.fecha)) {
+        lista.push({ fecha: f.fecha, nombre: f.nombre });
+        huboCambios = true;
+      }
+    });
+    datos[anio] = lista;
+  });
+  return huboCambios;
+}
 
 /**
  * Devuelve el objeto completo de festivos configurados, con forma
@@ -201,6 +249,7 @@ function obtenerFestivosGuardados() {
     datos = sembrarFestivosPorDefecto();
     guardarFestivosGuardados(datos);
   }
+  if (aplicarMigracionesFestivos(datos)) guardarFestivosGuardados(datos);
   return datos;
 }
 

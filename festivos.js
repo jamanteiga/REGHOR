@@ -13,7 +13,7 @@ let fechaEnEdicion = null; // fecha (clave) de la fila actualmente en modo edici
 const TEXTOS_FESTIVOS = {
   es: {
     titulo: '🎌 Festivos', cerrar: '❌ Cerrar',
-    avisoInfo: 'Estos son los días que la app considera no laborables (jornada teórica 0h) en los balances de horas. Vienen precargados con los festivos de Ferrol, Galicia y España de 2026; puedes editarlos o añadir los de años siguientes en cuanto se publiquen.',
+    avisoInfo: 'Estos son los días que la app considera no laborables (jornada teórica 0h) en los balances de horas. Vienen precargados con los festivos de Ferrol, Galicia y España de 2026 y 2027; puedes editarlos o añadir los de años siguientes en cuanto se publiquen.',
     anio: 'Año', anadirAnio: '➕ Año nuevo', restaurar: '↺ Restaurar valores por defecto',
     colFecha: 'Fecha', colDia: 'Día', colNombre: 'Nombre',
     nuevaFecha: 'Fecha', nuevoNombre: 'Nombre', placeholderNombre: 'p.ej. San Xoán',
@@ -22,7 +22,7 @@ const TEXTOS_FESTIVOS = {
     editar: 'Editar', borrar: 'Borrar', guardar: 'Guardar', cancelar: 'Cancelar',
     confirmarBorrar: '¿Borrar este festivo?',
     confirmarRestaurar: 'Esto sustituirá los festivos del año {anio} por los valores por defecto de REGHOR (si los hay para ese año). ¿Continuar?',
-    sinDefectoParaAnio: 'No hay una lista por defecto de REGHOR para el año {anio}; solo se pueden restaurar los años con valores precargados (2026).',
+    sinDefectoParaAnio: 'No hay una lista por defecto de REGHOR para el año {anio}; solo se pueden restaurar los años con valores precargados (2026 y 2027).',
     pideAnio: 'Año a añadir (4 dígitos):',
     anioInvalido: 'Introduce un año válido de 4 dígitos.',
     anioYaExiste: 'Ese año ya está en la lista.',
@@ -32,7 +32,7 @@ const TEXTOS_FESTIVOS = {
   },
   gl: {
     titulo: '🎌 Festivos', cerrar: '❌ Pechar',
-    avisoInfo: 'Estes son os días que a app considera non laborables (xornada teórica 0h) nos balances de horas. Veñen precargados cos festivos de Ferrol, Galicia e España de 2026; podes editalos ou engadir os de anos seguintes en canto se publiquen.',
+    avisoInfo: 'Estes son os días que a app considera non laborables (xornada teórica 0h) nos balances de horas. Veñen precargados cos festivos de Ferrol, Galicia e España de 2026 e 2027; podes editalos ou engadir os de anos seguintes en canto se publiquen.',
     anio: 'Ano', anadirAnio: '➕ Ano novo', restaurar: '↺ Restaurar valores por defecto',
     colFecha: 'Data', colDia: 'Día', colNombre: 'Nome',
     nuevaFecha: 'Data', nuevoNombre: 'Nome', placeholderNombre: 'p.ex. San Xoán',
@@ -41,7 +41,7 @@ const TEXTOS_FESTIVOS = {
     editar: 'Editar', borrar: 'Borrar', guardar: 'Gardar', cancelar: 'Cancelar',
     confirmarBorrar: '¿Borrar este festivo?',
     confirmarRestaurar: 'Isto substituirá os festivos do ano {anio} polos valores por defecto de REGHOR (se os hai para ese ano). ¿Continuar?',
-    sinDefectoParaAnio: 'Non hai unha lista por defecto de REGHOR para o ano {anio}; só se poden restaurar os anos con valores precargados (2026).',
+    sinDefectoParaAnio: 'Non hai unha lista por defecto de REGHOR para o ano {anio}; só se poden restaurar os anos con valores precargados (2026 e 2027).',
     pideAnio: 'Ano a engadir (4 díxitos):',
     anioInvalido: 'Introduce un ano válido de 4 díxitos.',
     anioYaExiste: 'Ese ano xa está na lista.',
