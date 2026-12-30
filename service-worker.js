@@ -9,7 +9,7 @@
 // SIEMPRE este fichero también, y cambia CACHE_VERSION -si no, los
 // navegadores que ya tengan la PWA instalada pueden seguir viendo una
 // versión antigua en caché durante un tiempo.
-const CACHE_VERSION = 'reghor-v2';
+const CACHE_VERSION = 'reghor-v3';
 
 // Ficheros que se cachean de entrada (los que sabemos seguro que existen).
 // El resto de páginas de la app (informes.html, gantt.html, festivos.html,
@@ -21,6 +21,8 @@ const PRECACHE_URLS = [
   './app.js',
   './graficos.html',
   './graficos.js',
+  './analisis.html',
+  './analisis.js',
   './Semana.html',
   './Semana.js',
   './manifest.json',

@@ -618,6 +618,33 @@
     .barra-lote .btn-lote-eliminar { background-color: #dc3545; }
     .barra-lote .btn-lote-eliminar:hover { background-color: #bd2130; }
 
+    .btn-derecha { margin-left: auto; text-decoration: none; }
+
+    /* Aviso de huecos sin registrar entre tareas. */
+    .aviso-huecos { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 18px; max-height: 80px; overflow-y: auto; }
+    .fila-hueco { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .btn-hueco {
+      padding: 3px 9px;
+      border: 1px solid currentColor;
+      border-radius: 5px;
+      background: transparent;
+      color: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-hueco:hover { background-color: rgba(133, 100, 4, 0.15); }
+
+    #modal-papelera .modal-content { width: 620px; }
+    #lista-papelera { list-style: none; margin: 0 0 10px; padding: 0; flex: 1 1 auto; overflow-y: auto; }
+    #lista-papelera li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border-color); font-size: 13px; }
+    #lista-papelera button { flex: 0 0 auto; }
+    #btn-vaciar-papelera { align-self: flex-start; }
+
+    #modal-vacaciones .form-group { margin-bottom: 10px; }
+    #vacaciones-resumen { flex: 1 1 auto; overflow-y: auto; margin: 4px 0 12px; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+    #btn-guardar-vacaciones { flex: 0 0 auto; }
+    #btn-guardar-vacaciones:disabled { opacity: 0.5; cursor: default; }
+
     #modal-lote .form-group { margin-bottom: 10px; }
     #modal-lote .form-group label { display: block; font-weight: bold; font-size: 12px; margin-bottom: 4px; }
     #modal-lote small { display: block; opacity: 0.7; margin-top: 2px; }
@@ -768,6 +795,7 @@
   </form>
 
   <div id="aviso-abiertas" class="aviso-abiertas" style="display:none;"></div>
+  <div id="aviso-huecos" class="aviso-abiertas aviso-huecos" style="display:none;"></div>
   <div id="aviso-dia-cerrado" class="aviso-dia-cerrado" style="display:none;"></div>
   <div id="aviso-anomalia" class="aviso-anomalia" style="display:none;"></div>
   <div id="aviso-offline" class="aviso-offline" style="display:none;"></div>
@@ -782,6 +810,9 @@
     <button type="button" class="btn-filtro-rapido" id="btn-filtro-semana-anterior" onclick="aplicarFiltroRapido('semana_anterior')">Semana pasada</button>
     <button type="button" class="btn-filtro-rapido" id="btn-filtro-mes" onclick="aplicarFiltroRapido('mes')">Este mes</button>
     <button type="button" class="btn-filtro-rapido" id="btn-filtro-mes-anterior" onclick="aplicarFiltroRapido('mes_anterior')">Mes pasado</button>
+    <a href="analisis.html" class="btn-filtro-rapido btn-derecha" id="btn-analisis">🔍 Análisis</a>
+    <button type="button" class="btn-filtro-rapido" id="btn-vacaciones" onclick="abrirVacaciones()">🏖️ Vacaciones</button>
+    <button type="button" class="btn-filtro-rapido" id="btn-papelera" onclick="abrirPapelera()">🗑️ Papelera</button>
   </div>
 
   <div class="filtro-rango-personalizado-fila">
@@ -899,10 +930,44 @@
     </div>
   </div>
 
+  <!-- Modal Papelera -->
+  <div id="modal-papelera" class="modal">
+    <div class="modal-content">
+      <span class="close-modal" onclick="cerrarPapelera()">&times;</span>
+      <h3 id="papelera-titulo">🗑️ Papelera</h3>
+      <p id="papelera-info" style="font-size:12px; opacity:0.8; margin:0 0 10px;"></p>
+      <ul id="lista-papelera"></ul>
+      <button type="button" class="btn-filtro-rapido" id="btn-vaciar-papelera" onclick="vaciarPapelera()">Vaciar papelera</button>
+    </div>
+  </div>
+
+  <!-- Modal Vacaciones por rango -->
+  <div id="modal-vacaciones" class="modal">
+    <div class="modal-content">
+      <span class="close-modal" onclick="cerrarVacaciones()">&times;</span>
+      <h3 id="vacaciones-titulo">🏖️ Vacaciones por rango</h3>
+      <div class="form-group">
+        <label for="vacaciones-desde" id="lbl-vacaciones-desde">Desde</label>
+        <input type="date" id="vacaciones-desde" onchange="actualizarPlanVacaciones()">
+      </div>
+      <div class="form-group">
+        <label for="vacaciones-hasta" id="lbl-vacaciones-hasta">Hasta</label>
+        <input type="date" id="vacaciones-hasta" onchange="actualizarPlanVacaciones()">
+      </div>
+      <div class="form-group">
+        <label for="vacaciones-tarea" id="lbl-vacaciones-tarea">Tarea con la que se guardan</label>
+        <select id="vacaciones-tarea"></select>
+      </div>
+      <p id="vacaciones-resumen"></p>
+      <button type="button" class="btn-submit" id="btn-guardar-vacaciones" onclick="guardarVacaciones()" disabled>Guardar</button>
+    </div>
+  </div>
+
   <!-- Menú contextual (clic derecho) de cada fila del listado -->
   <div id="menu-contextual">
     <button type="button" id="menu-opcion-editar" onclick="accionMenuContextual('editar')">✏️ Editar</button>
     <button type="button" id="menu-opcion-duplicar" onclick="accionMenuContextual('duplicar')">📋 Duplicar</button>
+    <button type="button" id="menu-opcion-ficha" onclick="accionMenuContextual('ficha')">📐 Ficha del bloque</button>
     <hr>
     <button type="button" id="menu-opcion-eliminar" class="opcion-eliminar" onclick="accionMenuContextual('eliminar')">🗑️ Eliminar</button>
   </div>
