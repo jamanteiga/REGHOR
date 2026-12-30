@@ -1301,21 +1301,12 @@ function cancelarSeleccionLote() {
 async function eliminarSeleccionLote() {
   const n = seleccionLote.size;
   if (n === 0) return;
-  if (!confirm(`¿Eliminar los ${n} registros seleccionados? Esta acción no se puede deshacer.`)) return;
+  if (!confirm(textoPapelera().confirmarLote(n))) return;
 
   const ids = Array.from(seleccionLote);
-  const { error } = await supabaseClient.from(TABLA).delete().in('id', ids);
-  if (error) {
-    alert('Error de Supabase al eliminar en lote: ' + error.message);
-    return;
-  }
+  if (!await eliminarConPapelera(ids)) return;
   seleccionLote.clear();
-  if (rangoActivo) {
-    await cargarTareasRango(rangoActivo.desde, rangoActivo.hasta, rangoActivo.tipo);
-  } else {
-    await cargarTareas();
-  }
-  await refrescarRegistrosHoyContador();
+  await recargarListadoActual();
 }
 
 function abrirEdicionLote() {
@@ -1481,6 +1472,10 @@ const TEXTOS_AVISO_ABIERTA = {
  * también al cambiar de idioma, para que el texto quede siempre correcto.
  */
 function actualizarAvisoAbiertas(listaTareas) {
+  // Se llama siempre que cambia el listado o el idioma: los huecos se
+  // recalculan en los mismos momentos.
+  actualizarAvisoHuecos(listaTareas);
+
   const el = document.getElementById('aviso-abiertas');
   if (!el) return;
 
@@ -2338,15 +2333,514 @@ function sumarMinutosAHora(horaStr, minutosExtra) {
 }
 
 async function borrarTarea(id) {
-  if (confirm('¿Eliminar este registro?')) {
-    await supabaseClient.from(TABLA).delete().eq('id', id);
-    if (rangoActivo) {
-      await cargarTareasRango(rangoActivo.desde, rangoActivo.hasta, rangoActivo.tipo);
-    } else {
-      cargarTareas();
-    }
-    await refrescarRegistrosHoyContador();
+  if (!confirm(textoPapelera().confirmarUno)) return;
+  if (await eliminarConPapelera([id])) await recargarListadoActual();
+}
+
+/** Vuelve a cargar lo que se esté viendo (día o rango) y los contadores de la cabecera. */
+async function recargarListadoActual() {
+  if (rangoActivo) {
+    await cargarTareasRango(rangoActivo.desde, rangoActivo.hasta, rangoActivo.tipo);
+  } else {
+    await cargarTareas();
   }
+  await refrescarRegistrosHoyContador();
+}
+
+// ------------------------------------------------------------
+// Papelera: los registros eliminados se guardan enteros en este navegador
+// (localStorage) durante DIAS_PAPELERA días y se pueden restaurar. No está
+// en Supabase, así que lo borrado en otro dispositivo no aparece aquí.
+// ------------------------------------------------------------
+const CLAVE_PAPELERA = 'reghor_papelera_v1';
+const DIAS_PAPELERA = 30;
+
+const TEXTOS_PAPELERA = {
+  es: {
+    boton: '🗑️ Papelera', titulo: '🗑️ Papelera', restaurar: '↩️ Restaurar', vaciar: 'Vaciar papelera', vacia: 'La papelera está vacía.',
+    info: `Registros eliminados en este navegador en los últimos ${DIAS_PAPELERA} días.`,
+    confirmarUno: '¿Eliminar este registro? Podrás recuperarlo desde la papelera.',
+    confirmarLote: (n) => `¿Eliminar los ${n} registros seleccionados? Podrás recuperarlos desde la papelera.`,
+    confirmarVaciar: '¿Vaciar la papelera? Estos registros ya no se podrán recuperar.',
+    sinEspacio: 'No se ha podido guardar en la papelera de este navegador. ¿Eliminar de todas formas? No se podrá deshacer.',
+    errorEliminar: 'No se ha podido eliminar: ', errorRestaurar: 'No se ha podido restaurar: ',
+    solape: (r) => `Ese horario ya lo ocupa otra tarea: ${r.horainicio}-${r.horafin} (${r.tarea || '-'}). ¿Restaurar de todas formas?`
+  },
+  gl: {
+    boton: '🗑️ Papeleira', titulo: '🗑️ Papeleira', restaurar: '↩️ Restaurar', vaciar: 'Baleirar papeleira', vacia: 'A papeleira está baleira.',
+    info: `Rexistros eliminados neste navegador nos últimos ${DIAS_PAPELERA} días.`,
+    confirmarUno: 'Eliminar este rexistro? Poderás recuperalo desde a papeleira.',
+    confirmarLote: (n) => `Eliminar os ${n} rexistros seleccionados? Poderás recuperalos desde a papeleira.`,
+    confirmarVaciar: 'Baleirar a papeleira? Estes rexistros xa non se poderán recuperar.',
+    sinEspacio: 'Non se puido gardar na papeleira deste navegador. Eliminar de todas formas? Non se poderá desfacer.',
+    errorEliminar: 'Non se puido eliminar: ', errorRestaurar: 'Non se puido restaurar: ',
+    solape: (r) => `Ese horario xa o ocupa outra tarefa: ${r.horainicio}-${r.horafin} (${r.tarea || '-'}). Restaurar de todas formas?`
+  },
+  en: {
+    boton: '🗑️ Trash', titulo: '🗑️ Trash', restaurar: '↩️ Restore', vaciar: 'Empty trash', vacia: 'The trash is empty.',
+    info: `Records deleted in this browser in the last ${DIAS_PAPELERA} days.`,
+    confirmarUno: 'Delete this record? You can recover it from the trash.',
+    confirmarLote: (n) => `Delete the ${n} selected records? You can recover them from the trash.`,
+    confirmarVaciar: 'Empty the trash? These records can no longer be recovered.',
+    sinEspacio: 'Could not save to this browser\'s trash. Delete anyway? This cannot be undone.',
+    errorEliminar: 'Could not delete: ', errorRestaurar: 'Could not restore: ',
+    solape: (r) => `Another task already uses that time: ${r.horainicio}-${r.horafin} (${r.tarea || '-'}). Restore anyway?`
+  }
+};
+
+function textoPapelera() {
+  return TEXTOS_PAPELERA[idiomaActual] || TEXTOS_PAPELERA.es;
+}
+
+/** Entradas de la papelera que no han caducado: [{ borradoEn: ISO, registro }]. */
+function obtenerPapelera() {
+  let entradas;
+  try {
+    entradas = JSON.parse(localStorage.getItem(CLAVE_PAPELERA));
+  } catch (e) {
+    entradas = null;
+  }
+  if (!Array.isArray(entradas)) return [];
+  const limite = new Date(Date.now() - DIAS_PAPELERA * 86400000).toISOString();
+  return entradas.filter(e => e && e.registro && e.borradoEn >= limite);
+}
+
+function guardarPapelera(entradas) {
+  try {
+    localStorage.setItem(CLAVE_PAPELERA, JSON.stringify(entradas));
+    return true;
+  } catch (e) {
+    console.error('No se pudo guardar la papelera:', e);
+    return false;
+  }
+}
+
+function quitarDePapelera(ids) {
+  guardarPapelera(obtenerPapelera().filter(e => !ids.includes(e.registro.id)));
+}
+
+/**
+ * Elimina registros de Supabase dejando antes una copia en la papelera: si
+ * la copia no se puede guardar, se avisa y se pide confirmación, y si el
+ * borrado falla, la copia se retira. Devuelve true si se han eliminado.
+ */
+async function eliminarConPapelera(ids) {
+  const t = textoPapelera();
+  const borradoEn = new Date().toISOString();
+  const copias = tareasCargadasCache.filter(r => ids.includes(r.id)).map(registro => ({ borradoEn, registro }));
+  const anteriores = obtenerPapelera().filter(e => !ids.includes(e.registro.id));
+  const guardada = copias.length === ids.length && guardarPapelera(copias.concat(anteriores));
+  if (!guardada && !confirm(t.sinEspacio)) return false;
+
+  let error;
+  try {
+    ({ error } = await supabaseClient.from(TABLA).delete().in('id', ids));
+  } catch (e) {
+    error = e;
+  }
+  if (error) {
+    if (guardada) quitarDePapelera(ids);
+    alert(t.errorEliminar + error.message);
+    return false;
+  }
+  return true;
+}
+
+async function restaurarDePapelera(id) {
+  const t = textoPapelera();
+  const entrada = obtenerPapelera().find(e => e.registro.id === id);
+  if (!entrada) { pintarPapelera(); return; }
+  const registro = entrada.registro;
+
+  const fecha = String(registro.fecha || '').trim().split('T')[0].split(' ')[0];
+  const conflicto = await existeSolapeHorario(fecha, registro.horainicio, registro.horafin, null);
+  if (conflicto && !confirm(t.solape(conflicto))) return;
+
+  let error;
+  try {
+    // Se conserva el id original: copiarHoraFinAnterior toma como "último"
+    // registro el de id más alto, y uno nuevo haría pasar por último a este.
+    ({ error } = await supabaseClient.from(TABLA).insert([registro]));
+    if (error && error.code === '428C9') { // La tabla no admite fijar el id a mano.
+      const { id: _id, ...sinId } = registro;
+      ({ error } = await supabaseClient.from(TABLA).insert([sinId]));
+    }
+  } catch (e) {
+    error = e;
+  }
+  if (error) {
+    alert(t.errorRestaurar + error.message);
+    return;
+  }
+  quitarDePapelera([id]);
+  pintarPapelera();
+  await recargarListadoActual();
+}
+
+function vaciarPapelera() {
+  if (!confirm(textoPapelera().confirmarVaciar)) return;
+  guardarPapelera([]);
+  pintarPapelera();
+}
+
+function abrirPapelera() {
+  pintarPapelera();
+  document.getElementById('modal-papelera').style.display = 'flex';
+}
+
+function cerrarPapelera() {
+  document.getElementById('modal-papelera').style.display = 'none';
+}
+
+function pintarPapelera() {
+  const lista = document.getElementById('lista-papelera');
+  if (!lista) return;
+  const t = textoPapelera();
+  const entradas = obtenerPapelera();
+  document.getElementById('papelera-titulo').textContent = t.titulo;
+  document.getElementById('papelera-info').textContent = entradas.length ? t.info : t.vacia;
+  const btnVaciar = document.getElementById('btn-vaciar-papelera');
+  btnVaciar.textContent = t.vaciar;
+  btnVaciar.style.display = entradas.length ? '' : 'none';
+
+  lista.innerHTML = '';
+  entradas.forEach(({ registro }) => {
+    const fila = document.createElement('li');
+    const texto = document.createElement('span');
+    const fecha = formatearFechaCorta(String(registro.fecha || '').split('T')[0].split(' ')[0]);
+    texto.textContent = `${fecha} · ${registro.horainicio || ''}-${registro.horafin || ''} · ` +
+      [registro.tarea, registro.proyecto, registro.bloque].filter(Boolean).join(' · ');
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'btn-filtro-rapido';
+    boton.textContent = t.restaurar;
+    boton.onclick = () => { boton.disabled = true; restaurarDePapelera(registro.id).finally(() => { boton.disabled = false; }); };
+    fila.append(texto, boton);
+    lista.appendChild(fila);
+  });
+}
+
+// ------------------------------------------------------------
+// Detector de huecos: ratos sin registrar ENTRE dos registros del mismo
+// día. Lo que falte antes del primero o después del último no es un hueco
+// (de eso ya avisa la jornada anómala). En la vista de un día cada hueco se
+// rellena con un clic; en la de un rango se enlaza a los días con huecos.
+// ------------------------------------------------------------
+const MINUTOS_HUECO_MINIMO = 5;
+
+const TEXTOS_HUECOS = {
+  es: {
+    titulo: (n, total) => `🕳️ ${n === 1 ? '1 hueco sin registrar' : `${n} huecos sin registrar`} (${total})`,
+    alargar: (tarea, hora) => `⏩ Alargar "${tarea}" hasta las ${hora}`, otra: '✏️ Otra tarea', dias: 'Días:', error: 'No se ha podido rellenar el hueco: '
+  },
+  gl: {
+    titulo: (n, total) => `🕳️ ${n === 1 ? '1 oco sen rexistrar' : `${n} ocos sen rexistrar`} (${total})`,
+    alargar: (tarea, hora) => `⏩ Alongar "${tarea}" ata as ${hora}`, otra: '✏️ Outra tarefa', dias: 'Días:', error: 'Non se puido encher o oco: '
+  },
+  en: {
+    titulo: (n, total) => `🕳️ ${n === 1 ? '1 unlogged gap' : `${n} unlogged gaps`} (${total})`,
+    alargar: (tarea, hora) => `⏩ Extend "${tarea}" until ${hora}`, otra: '✏️ Another task', dias: 'Days:', error: 'Could not fill the gap: '
+  }
+};
+
+/**
+ * Huecos de un solo día: [{ inicio, fin, minutos, anterior }], donde
+ * 'anterior' es el registro que termina al empezar el hueco. Un registro
+ * sin hora de fin se supone en curso hasta el siguiente.
+ */
+function calcularHuecosDia(lista) {
+  const aMinutos = (hora) => obtenerMinutosDuracion('00:00', hora);
+  const orden = lista.filter(r => r.horainicio).sort((a, b) => aMinutos(a.horainicio) - aMinutos(b.horainicio));
+  const huecos = [];
+  let finMax = null; // minuto hasta el que el día está cubierto
+  let anterior = null;
+  orden.forEach(r => {
+    const ini = aMinutos(r.horainicio);
+    if (finMax !== null && anterior.horafin && ini - finMax >= MINUTOS_HUECO_MINIMO) {
+      huecos.push({ inicio: anterior.horafin, fin: r.horainicio, minutos: ini - finMax, anterior });
+    }
+    const fin = r.horafin ? ini + obtenerMinutosDuracion(r.horainicio, r.horafin) : ini;
+    if (finMax === null || fin >= finMax) { finMax = fin; anterior = r; }
+  });
+  return huecos;
+}
+
+function actualizarAvisoHuecos(lista) {
+  const el = document.getElementById('aviso-huecos');
+  if (!el) return;
+  const t = TEXTOS_HUECOS[idiomaActual] || TEXTOS_HUECOS.es;
+  const porDia = {};
+  (lista || []).forEach(r => {
+    const f = String(r.fecha || '').trim().split('T')[0].split(' ')[0];
+    (porDia[f] = porDia[f] || []).push(r);
+  });
+  const dias = Object.keys(porDia).sort()
+    .map(fecha => ({ fecha, huecos: calcularHuecosDia(porDia[fecha]) }))
+    .filter(d => d.huecos.length > 0);
+
+  el.innerHTML = '';
+  el.style.display = dias.length ? '' : 'none';
+  if (!dias.length) return;
+
+  const crearBoton = (texto, accion) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn-hueco';
+    b.textContent = texto;
+    b.onclick = accion;
+    return b;
+  };
+  const todos = dias.flatMap(d => d.huecos);
+  const total = formatearMinutosAHoras(todos.reduce((suma, h) => suma + h.minutos, 0));
+  const titulo = document.createElement('div');
+  titulo.textContent = t.titulo(todos.length, total);
+  el.appendChild(titulo);
+
+  if (rangoActivo) {
+    const fila = document.createElement('div');
+    fila.className = 'fila-hueco';
+    fila.append(t.dias);
+    dias.forEach(d => fila.appendChild(crearBoton(formatearFechaCorta(d.fecha), () => irAFecha(d.fecha))));
+    el.appendChild(fila);
+    return;
+  }
+  dias[0].huecos.forEach(h => {
+    const fila = document.createElement('div');
+    fila.className = 'fila-hueco';
+    fila.append(`${h.inicio.slice(0, 5)}-${h.fin.slice(0, 5)} (${formatearMinutosAHoras(h.minutos)})`);
+    fila.appendChild(crearBoton(t.alargar(h.anterior.tarea || '-', h.fin.slice(0, 5)), (ev) => {
+      ev.target.disabled = true;
+      alargarHastaFinHueco(h).finally(() => { ev.target.disabled = false; });
+    }));
+    // En un día cerrado no se pueden añadir registros, solo editar los que hay.
+    if (!esDiaCerrado(dias[0].fecha)) {
+      fila.appendChild(crearBoton(t.otra, () => prepararRegistroHueco(dias[0].fecha, h)));
+    }
+    el.appendChild(fila);
+  });
+}
+
+/** Rellena el hueco alargando la tarea anterior hasta el inicio de la siguiente. */
+async function alargarHastaFinHueco(hueco) {
+  const t = TEXTOS_HUECOS[idiomaActual] || TEXTOS_HUECOS.es;
+  let error;
+  try {
+    ({ error } = await supabaseClient.from(TABLA).update({ horafin: hueco.fin }).eq('id', hueco.anterior.id));
+  } catch (e) {
+    error = e;
+  }
+  if (error) { alert(t.error + error.message); return; }
+  await recargarListadoActual();
+}
+
+/** Deja el formulario listo para registrar otra tarea en el hueco. */
+function prepararRegistroHueco(fecha, hueco) {
+  resetearFormulario();
+  document.getElementById('fecha').value = fecha;
+  document.getElementById('horainicio').value = hueco.inicio.slice(0, 5);
+  document.getElementById('horafin').value = hueco.fin.slice(0, 5);
+  document.getElementById('tarea').focus();
+}
+
+// ------------------------------------------------------------
+// Vacaciones por rango: crea un registro del proyecto VAC por cada día
+// laborable entre dos fechas. Se saltan fines de semana, festivos, días
+// cerrados y días que ya tengan algún registro.
+// ------------------------------------------------------------
+const PROYECTO_VACACIONES = 'VAC';
+const TAREA_VACACIONES_DEFECTO = 'Ausencia no recuperable';
+const DIAS_MAXIMOS_VACACIONES = 366;
+
+const TEXTOS_VACACIONES = {
+  es: {
+    boton: '🏖️ Vacaciones', titulo: '🏖️ Vacaciones por rango', desde: 'Desde', hasta: 'Hasta', tarea: 'Tarea con la que se guardan',
+    guardar: (n) => n === 1 ? 'Guardar 1 día' : `Guardar ${n} días`, elige: 'Elige las dos fechas.', invalido: 'Revisa las fechas: "Desde" tiene que ser igual o anterior a "Hasta", con un año como máximo.',
+    comprobando: 'Comprobando los días...', error: 'No se ha podido completar: ',
+    dias: (n) => n === 1 ? '1 día de vacaciones.' : `${n} días de vacaciones.`, finde: (n) => `Fines de semana que se saltan: ${n} días.`,
+    festivos: 'Festivos que se saltan: ', ocupados: 'Ya tienen registros y no se tocan: ', cerrados: 'Días cerrados que se saltan: ',
+    sinFestivos: (a) => `⚠️ No hay festivos configurados para ${a}: añádelos antes en Festivos o se contarán como vacaciones.`,
+    hecho: (n) => n === 1 ? 'Guardado 1 día de vacaciones.' : `Guardados ${n} días de vacaciones.`
+  },
+  gl: {
+    boton: '🏖️ Vacacións', titulo: '🏖️ Vacacións por intervalo', desde: 'Desde', hasta: 'Ata', tarea: 'Tarefa coa que se gardan',
+    guardar: (n) => n === 1 ? 'Gardar 1 día' : `Gardar ${n} días`, elige: 'Escolle as dúas datas.', invalido: 'Revisa as datas: "Desde" ten que ser igual ou anterior a "Ata", cun ano como máximo.',
+    comprobando: 'Comprobando os días...', error: 'Non se puido completar: ',
+    dias: (n) => n === 1 ? '1 día de vacacións.' : `${n} días de vacacións.`, finde: (n) => `Fins de semana que se saltan: ${n} días.`,
+    festivos: 'Festivos que se saltan: ', ocupados: 'Xa teñen rexistros e non se tocan: ', cerrados: 'Días pechados que se saltan: ',
+    sinFestivos: (a) => `⚠️ Non hai festivos configurados para ${a}: engádeos antes en Festivos ou contaranse como vacacións.`,
+    hecho: (n) => n === 1 ? 'Gardado 1 día de vacacións.' : `Gardados ${n} días de vacacións.`
+  },
+  en: {
+    boton: '🏖️ Vacation', titulo: '🏖️ Vacation by range', desde: 'From', hasta: 'To', tarea: 'Task used to save them',
+    guardar: (n) => n === 1 ? 'Save 1 day' : `Save ${n} days`, elige: 'Choose both dates.', invalido: 'Check the dates: "From" must be on or before "To", one year at most.',
+    comprobando: 'Checking the days...', error: 'Could not complete: ',
+    dias: (n) => n === 1 ? '1 vacation day.' : `${n} vacation days.`, finde: (n) => `Weekend days skipped: ${n}.`,
+    festivos: 'Holidays skipped: ', ocupados: 'Already have records, left untouched: ', cerrados: 'Closed days skipped: ',
+    sinFestivos: (a) => `⚠️ No holidays are set for ${a}: add them in Festivos first or they will count as vacation.`,
+    hecho: (n) => n === 1 ? 'Saved 1 vacation day.' : `Saved ${n} vacation days.`
+  }
+};
+
+let planVacaciones = null;      // último cálculo mostrado en la ventana, o null
+let peticionVacaciones = 0;     // descarta respuestas de fechas ya cambiadas
+
+function textoVacaciones() {
+  return TEXTOS_VACACIONES[idiomaActual] || TEXTOS_VACACIONES.es;
+}
+
+async function abrirVacaciones() {
+  const t = textoVacaciones();
+  document.getElementById('vacaciones-titulo').textContent = t.titulo;
+  document.getElementById('lbl-vacaciones-desde').textContent = t.desde;
+  document.getElementById('lbl-vacaciones-hasta').textContent = t.hasta;
+  document.getElementById('lbl-vacaciones-tarea').textContent = t.tarea;
+  document.getElementById('vacaciones-desde').value = '';
+  document.getElementById('vacaciones-hasta').value = '';
+
+  const sel = document.getElementById('vacaciones-tarea');
+  sel.innerHTML = '';
+  configData.tareas.forEach(tarea => sel.add(new Option(tarea, tarea)));
+  const elegirTarea = (tarea) => {
+    if (!configData.tareas.includes(tarea)) sel.add(new Option(tarea, tarea));
+    sel.value = tarea;
+  };
+  elegirTarea(TAREA_VACACIONES_DEFECTO);
+  document.getElementById('modal-vacaciones').style.display = 'flex';
+  actualizarPlanVacaciones();
+
+  // Si ya hay vacaciones guardadas, se propone la misma tarea que la última vez.
+  try {
+    const { data } = await supabaseClient.from(TABLA).select('tarea').eq('proyecto', PROYECTO_VACACIONES)
+      .order('id', { ascending: false }).limit(1);
+    if (data && data[0] && data[0].tarea && sel.value === TAREA_VACACIONES_DEFECTO) elegirTarea(data[0].tarea);
+  } catch (e) {
+    console.error('No se pudo consultar la última tarea de vacaciones:', e);
+  }
+}
+
+function cerrarVacaciones() {
+  peticionVacaciones++;
+  planVacaciones = null;
+  document.getElementById('modal-vacaciones').style.display = 'none';
+}
+
+/** Reparte los días de [desde, hasta] entre los que se guardan y los que se saltan. */
+function calcularPlanVacaciones(desde, hasta, fechasOcupadas) {
+  const plan = { dias: [], finde: 0, festivos: [], ocupados: [], cerrados: [] };
+  const fin = parsearFechaLocal(hasta);
+  for (let d = parsearFechaLocal(desde); d <= fin; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const fecha = formatearFechaISO(d);
+    if (d.getDay() === 0 || d.getDay() === 6) plan.finde++;
+    else if (esFestivo(fecha)) plan.festivos.push(fecha);
+    else if (fechasOcupadas.has(fecha)) plan.ocupados.push(fecha);
+    else if (esDiaCerrado(fecha)) plan.cerrados.push(fecha);
+    else plan.dias.push(fecha);
+  }
+  return plan;
+}
+
+/** Días del rango que ya tienen algún registro en Supabase. */
+async function consultarFechasOcupadas(desde, hasta) {
+  const ocupadas = new Set();
+  const TAMANO_PAGINA = 1000;
+  for (let indice = 0; ; indice += TAMANO_PAGINA) {
+    const { data, error } = await supabaseClient.from(TABLA).select('id,fecha')
+      .gte('fecha', desde).lte('fecha', `${hasta}T23:59:59`).order('id', { ascending: true })
+      .range(indice, indice + TAMANO_PAGINA - 1);
+    if (error) throw new Error(error.message);
+    (data || []).forEach(r => ocupadas.add(String(r.fecha || '').trim().split('T')[0].split(' ')[0]));
+    if (!data || data.length < TAMANO_PAGINA) return ocupadas;
+  }
+}
+
+/** Recalcula el resumen de la ventana al cambiar las fechas. */
+async function actualizarPlanVacaciones() {
+  const t = textoVacaciones();
+  const desde = document.getElementById('vacaciones-desde').value;
+  const hasta = document.getElementById('vacaciones-hasta').value;
+  const resumen = document.getElementById('vacaciones-resumen');
+  const btn = document.getElementById('btn-guardar-vacaciones');
+  const peticion = ++peticionVacaciones;
+  planVacaciones = null;
+  btn.disabled = true;
+  btn.textContent = t.guardar(0);
+
+  if (!desde || !hasta) { resumen.textContent = t.elige; return; }
+  const numDias = Math.round((parsearFechaLocal(hasta) - parsearFechaLocal(desde)) / 86400000) + 1;
+  if (numDias < 1 || numDias > DIAS_MAXIMOS_VACACIONES) { resumen.textContent = t.invalido; return; }
+
+  resumen.textContent = t.comprobando;
+  let ocupadas;
+  try {
+    ocupadas = await consultarFechasOcupadas(desde, hasta);
+  } catch (e) {
+    if (peticion === peticionVacaciones) resumen.textContent = t.error + e.message;
+    return;
+  }
+  if (peticion !== peticionVacaciones) return;
+
+  const plan = calcularPlanVacaciones(desde, hasta, ocupadas);
+  const listar = (fechas) => fechas.map(formatearFechaCorta).join(', ');
+  const lineas = [t.dias(plan.dias.length)];
+  if (plan.finde) lineas.push(t.finde(plan.finde));
+  if (plan.festivos.length) lineas.push(t.festivos + listar(plan.festivos));
+  if (plan.ocupados.length) lineas.push(t.ocupados + listar(plan.ocupados));
+  if (plan.cerrados.length) lineas.push(t.cerrados + listar(plan.cerrados));
+  for (let anio = Number(desde.slice(0, 4)); anio <= Number(hasta.slice(0, 4)); anio++) {
+    if (obtenerFestivosAnio(anio).length === 0) lineas.push(t.sinFestivos(anio));
+  }
+  resumen.textContent = lineas.join('\n');
+  btn.textContent = t.guardar(plan.dias.length);
+  btn.disabled = plan.dias.length === 0;
+  planVacaciones = plan;
+}
+
+async function guardarVacaciones() {
+  if (!planVacaciones || planVacaciones.dias.length === 0) return;
+  const t = textoVacaciones();
+  const dias = planVacaciones.dias;
+  const tarea = document.getElementById('vacaciones-tarea').value;
+  const btn = document.getElementById('btn-guardar-vacaciones');
+  btn.disabled = true;
+
+  // Cada día dura su jornada teórica más el descanso que la app descuenta,
+  // para que el balance del día quede a cero.
+  const nuevos = dias.map(fecha => ({
+    fecha, tarea, proyecto: PROYECTO_VACACIONES, bloque: 'GENERAL',
+    horainicio: HORA_INICIO_JORNADA_DEFECTO,
+    horafin: sumarMinutosAHora(HORA_INICIO_JORNADA_DEFECTO, obtenerJornadaTeoricaMinutos(fecha) + obtenerDescansoMinutos(fecha)),
+    comentario: 'Vacaciones', notas: ''
+  }));
+
+  let error;
+  try {
+    ({ error } = await supabaseClient.from(TABLA).insert(nuevos));
+  } catch (e) {
+    error = e;
+  }
+  if (error) {
+    btn.disabled = false;
+    alert(t.error + error.message);
+    return;
+  }
+  cerrarVacaciones();
+  await recargarListadoActual();
+  alert(t.hecho(nuevos.length));
+}
+
+/** Textos de los botones de papelera, vacaciones y análisis, y del aviso de huecos, en el idioma activo. */
+function traducirExtras() {
+  const poner = (id, texto) => { const el = document.getElementById(id); if (el) el.textContent = texto; };
+  poner('btn-papelera', textoPapelera().boton);
+  poner('btn-vacaciones', textoVacaciones().boton);
+  poner('btn-analisis', { es: '🔍 Análisis', gl: '🔍 Análise', en: '🔍 Analysis' }[idiomaActual]);
+  poner('menu-opcion-ficha', { es: '📐 Ficha del bloque', gl: '📐 Ficha do bloque', en: '📐 Block summary' }[idiomaActual]);
+}
+
+/** Abre la ficha del bloque de un registro en analisis.html. */
+function abrirFichaBloque(id) {
+  const registro = tareasCargadasCache.find(t => t.id === id);
+  if (registro) window.location.href = `analisis.html?bloque=${encodeURIComponent(registro.bloque || '')}`;
 }
 
 // ------------------------------------------------------------
@@ -2386,6 +2880,7 @@ function accionMenuContextual(accion) {
 
   if (accion === 'editar') cargarParaEditar(id);
   else if (accion === 'duplicar') cargarParaDuplicar(id);
+  else if (accion === 'ficha') abrirFichaBloque(id);
   else if (accion === 'eliminar') borrarTarea(id);
 }
 
@@ -2646,6 +3141,7 @@ function cambiarIdioma(lang) {
   actualizarEtiquetaRangoActivo();
 
   poblarSelects();
+  traducirExtras();
   actualizarAvisoAbiertas(tareasCargadasCache);
 }
 
